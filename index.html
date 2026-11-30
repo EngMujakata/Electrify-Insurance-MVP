@@ -57,7 +57,7 @@ h2{font-size:15px;font-weight:650}
 .lbrand{display:flex;flex-direction:column;align-items:center;text-align:center;margin-bottom:22px;gap:8px}
 .logo{width:56px;height:56px;border-radius:16px;background:linear-gradient(135deg,var(--p2),var(--p));color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .logo .ic{width:30px;height:30px}
-.logo img{width:100%;height:100%;object-fit:cover}
+.logo img{width:100%;height:100%;object-fit:contain;background:#fff;padding:3px}
 .lerr{background:var(--badl);color:var(--bad);padding:9px 12px;border-radius:10px;font-size:13px;margin-bottom:12px}
 
 /* ── App shell ── */
@@ -83,6 +83,13 @@ nav.foot button.on::before{content:"";position:absolute;top:0;left:22%;right:22%
 .grid{display:grid;gap:12px}
 .k4{grid-template-columns:repeat(auto-fit,minmax(210px,1fr));margin-bottom:12px}
 .g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.k5{grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:12px}
+.k5 .kpi{gap:10px;padding:14px}
+.k5 .kic{width:38px;height:38px}
+.k5 .kv{font-size:19px;overflow-wrap:anywhere}
+.k5 .kpi>div:last-child{min-width:0}
+@media(max-width:900px) and (orientation:landscape){.k5{display:flex;overflow-x:auto}.k5>.card{flex:0 0 185px}}
+@media(max-width:900px) and (orientation:portrait){.k5{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}}
 .kpi{display:flex;gap:13px;align-items:center}
 .kic{width:44px;height:44px;border-radius:12px;background:var(--pl);color:var(--p);display:flex;align-items:center;justify-content:center;flex:none}
 .kl{font-size:12px;color:var(--m);font-weight:600}
@@ -120,8 +127,8 @@ tbody td{padding:0 14px;max-width:260px;overflow:hidden;text-overflow:ellipsis;w
 .sec{margin:22px 0 10px;display:flex;align-items:center;justify-content:space-between;gap:10px}
 
 /* ── Category boxes (payments) ── */
-.cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:10px;margin-bottom:12px}
-.cat{text-align:left;background:var(--s);border:2px solid var(--b);border-radius:14px;padding:12px;box-shadow:var(--sh);display:block;width:100%}
+.cats{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:6px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.cat{text-align:left;background:var(--s);border:2px solid var(--b);border-radius:14px;padding:12px;box-shadow:var(--sh);flex:0 0 calc((100% - 50px)/6);min-width:150px;scroll-snap-align:start}
 .cat.on{border-color:var(--p);background:var(--pl)}
 .cat span{display:block;font-size:12px;font-weight:700;color:var(--m);text-transform:uppercase;letter-spacing:.04em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cat b{display:block;font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1.2}
@@ -323,24 +330,39 @@ const Loader = {
   }
 };
 
+const IDEM = new Set([...WRITE_ACTIONS].filter(a => a !== 'login' && a !== 'logout').concat(['paymentRecord']));
+const uid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
 async function api(action, data = {}, opt = {}) {
   if (!API_URL || API_URL.startsWith('PASTE')) throw new Error('The service is not available right now.');
-  const isWrite = WRITE_ACTIONS.has(action);
-  if (isWrite || opt.forceModal) Loader.start(); else Loader.barStart();
+  const modalLoad = WRITE_ACTIONS.has(action) || opt.forceModal;
+  const keyed = IDEM.has(action);
+  /* one key per user action: every automatic retry reuses it, so the server can never apply the same write twice */
+  const body = JSON.stringify({ action, token: S.token, ...(keyed ? { idemKey: uid() } : {}), ...data });
+  const tries = keyed ? 3 : 2;
+  if (modalLoad) Loader.start(); else Loader.barStart();
   try {
-    const r = await fetch(API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action, token: S.token, ...data })
-    });
-    const j = await r.json();
-    if (!j.ok) { if (j.code === 'AUTH' && S.user) { signedOut(); } throw new Error(j.error || 'Request failed.'); }
-    return j.data;
-  } catch (e) {
-    if (e instanceof TypeError || e instanceof SyntaxError) throw new Error('Connection problem. Please check your internet and try again.');
-    throw e;
+    for (let i = 0; ; i++) {
+      try {
+        const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
+        const j = await r.json();
+        if (!j.ok) {
+          if (j.code === 'BUSY' && i < tries - 1) { await sleep(900 * (i + 1)); continue; }
+          if (j.code === 'AUTH' && S.user) signedOut();
+          throw new Error(j.error || 'Request failed.');
+        }
+        return j.data;
+      } catch (e) {
+        if (e instanceof TypeError || e instanceof SyntaxError) {
+          if (i < tries - 1) { await sleep(900 * (i + 1)); continue; }
+          throw new Error('Connection problem. Please check your internet and try again.');
+        }
+        throw e;
+      }
+    }
   } finally {
-    if (isWrite || opt.forceModal) Loader.stop(); else Loader.barStop();
+    if (modalLoad) Loader.stop(); else Loader.barStop();
   }
 }
 
@@ -522,6 +544,7 @@ V.clients = async function () {
 function clientForm(c) {
   const isNew = !c;
   c = c || {};
+  let savedId = null;
   const opts = S.products.map(p => `<option value="${esc(p.id)}">${esc(p.name)} — ${money(p.premium)} / ${per(p.frequency)}</option>`).join('');
   const type = c.type === 'company' ? 'company' : 'person';
   const o = modal({
@@ -537,9 +560,9 @@ function clientForm(c) {
       ${isNew ? `<div class="two"><div class="field"><label>Assign insurance</label><select name="productId"><option value="">None for now</option>${opts}</select></div>${field('Start date', 'startDate', today(), 'date')}</div>` : ''}</div>`,
     actions: [{ label: 'Cancel', run: o => o.remove() }, {
       label: isNew ? 'Create client' : 'Save', cls: 'primary', run: (o, b) => submit(b, async () => {
-        const f = formData($('#cf', o)); if (!isNew) f.id = c.id;
-        const r = await api('clientSave', f);
-        if (isNew && f.productId) await api('policyAssign', { clientId: r.id, productId: f.productId, startDate: f.startDate });
+        const f = formData($('#cf', o)); if (!isNew) f.id = c.id; else if (savedId) f.id = savedId;
+        const r = await api('clientSave', f); if (isNew) savedId = r.id;
+        if (isNew && f.productId) { try { await api('policyAssign', { clientId: r.id, productId: f.productId, startDate: f.startDate }); } catch (e) { if (!/already has/i.test(e.message)) throw e; } }
         o.remove(); toast(isNew ? 'Client created' : 'Client updated');
         refresh(); clientDetail(isNew ? r.id : c.id);
       })
@@ -748,13 +771,12 @@ V.reports = async function () {
     const s = await api('reportSummary', { from: S.rng.from, to: S.rng.to });
     const maxC = Math.max(...s.categories.map(c => c.value), 1);
     $('#rep').innerHTML = `
-      <div class="grid k4">
+      <div class="grid k5">
         <div class="card kpi"><div class="kic">${ic('cash')}</div><div><div class="kl">Total revenue</div><div class="kv">${money(s.revenue)}</div><div class="muted" style="font-size:12px">This month ${money(s.month)} · This year ${money(s.year)}</div></div></div>
         <div class="card kpi"><div class="kic">${ic('shield')}</div><div><div class="kl">Commission earned</div><div class="kv">${money(s.commission)}</div><div class="muted" style="font-size:12px">${s.payments} payment${s.payments === 1 ? '' : 's'}</div></div></div>
         <div class="card kpi"><div class="kic">${ic('file')}</div><div><div class="kl">Total expenses</div><div class="kv" style="color:var(--bad)">${money(s.expenses)}</div></div></div>
         <div class="card kpi"><div class="kic">${ic('chart')}</div><div><div class="kl">Net profit</div><div class="kv" style="color:${s.net < 0 ? 'var(--bad)' : 'var(--ok)'}">${s.net < 0 ? '−' : ''}${money(Math.abs(s.net))}</div><div class="muted" style="font-size:12px">Revenue − expenses</div></div></div>
         <div class="card kpi"><div class="kic">${ic('clock')}</div><div><div class="kl">Owing now</div><div class="kv" style="color:var(--bad)">${money(s.owed)}</div><div class="muted" style="font-size:12px">${s.owing} client${s.owing === 1 ? '' : 's'}</div></div></div>
-        <div class="card kpi"><div class="kic">${ic('check')}</div><div><div class="kl">Paid-up clients</div><div class="kv">${s.paidUp}</div><div class="muted" style="font-size:12px">Upcoming ${money(s.upcoming)}</div></div></div>
       </div>
       <div class="grid g2">
         <div class="card"><h2>Revenue &amp; expenses — ${s.daily ? 'daily' : 'monthly'}</h2>${lineChart(s.series, s.daily)}</div>
@@ -810,8 +832,16 @@ function pdfKit(title, sub) {
   const hex = getComputedStyle(document.documentElement).getPropertyValue('--p2').trim();
   const rgb = /^#[0-9a-f]{6}$/i.test(hex) ? [1, 3, 5].map(i => parseInt(hex.substr(i, 2), 16)) : [30, 58, 138];
   d.setFillColor(...rgb); d.rect(0, 0, W, 80, 'F');
-  d.setTextColor(255); d.setFont('helvetica', 'bold'); d.setFontSize(18); d.text(co.company_name || '', M, 38);
-  d.setFont('helvetica', 'normal'); d.setFontSize(9); d.text([co.address, co.phone, co.email].filter(Boolean).join('  |  '), M, 56, { maxWidth: 340 });
+  let tx = M;
+  if (/^data:image\/(png|jpeg);base64,/.test(co.logo_url || '')) {
+    try {
+      const fmt = /^data:image\/png/.test(co.logo_url) ? 'PNG' : 'JPEG', ip = d.getImageProperties(co.logo_url), k = Math.min(44 / ip.width, 44 / ip.height);
+      d.setFillColor(255, 255, 255); d.roundedRect(M, 14, 52, 52, 6, 6, 'F');
+      d.addImage(co.logo_url, fmt, M + 4 + (44 - ip.width * k) / 2, 18 + (44 - ip.height * k) / 2, ip.width * k, ip.height * k); tx = M + 64;
+    } catch (e) { tx = M; }
+  }
+  d.setTextColor(255); d.setFont('helvetica', 'bold'); d.setFontSize(18); d.text(co.company_name || '', tx, 38);
+  d.setFont('helvetica', 'normal'); d.setFontSize(9); d.text([co.address, co.phone, co.email].filter(Boolean).join('  |  '), tx, 56, { maxWidth: 300 });
   d.setFontSize(15); d.setFont('helvetica', 'bold'); d.text(title, W - M, 38, { align: 'right' });
   d.setFont('helvetica', 'normal'); d.setFontSize(9); d.text(sub, W - M, 56, { align: 'right' });
   d.setTextColor(30);
@@ -883,6 +913,29 @@ V.settings = async function () {
 };
 const ST = {};
 
+function fileToLogo(file) {
+  return new Promise((res, rej) => {
+    if (!file || !/^image\/(png|jpe?g|webp|gif)$/.test(file.type)) return rej(new Error('Choose a PNG, JPG or WebP image.'));
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+      if (!iw || !ih) return rej(new Error('Could not read that image.'));
+      for (const max of [256, 192, 128, 96]) {
+        const k = Math.min(1, max / Math.max(iw, ih)), w = Math.max(1, Math.round(iw * k)), hh = Math.max(1, Math.round(ih * k));
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = hh;
+        const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, w, hh);
+        let out = cv.toDataURL('image/png'); if (out.length <= 45000) return res(out);
+        cx.globalCompositeOperation = 'destination-over'; cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, hh);
+        for (const q of [.85, .7, .5]) { out = cv.toDataURL('image/jpeg', q); if (out.length <= 45000) return res(out); }
+      }
+      rej(new Error('That image is too detailed. Try a simpler or smaller logo.'));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Could not read that image.')); };
+    img.src = url;
+  });
+}
+
 ST.company = function () {
   const s = S.settings;
   $('#sb').innerHTML = `<div class="card" style="max-width:640px"><h2 style="margin-bottom:12px">Company details</h2><div id="cf">
@@ -890,9 +943,26 @@ ST.company = function () {
     <div class="two">${field('Email', 'email', s.email, 'email')}${field('Phone', 'phone', s.phone, 'tel')}</div>
     ${field('Address', 'address', s.address)}
     <div class="two">${field('Registration number', 'reg_no', s.reg_no)}${field('Website', 'website', s.website)}</div>
-    <div class="two">${field('Currency symbol', 'currency', s.currency, 'text', 'maxlength="5"')}${field('Logo image URL', 'logo_url', s.logo_url, 'url', 'placeholder="https://…"')}</div>
+    ${field('Currency symbol', 'currency', s.currency, 'text', 'maxlength="5"')}
+    <div class="field"><label>Company logo</label><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <div class="logo" id="lgp" style="width:64px;height:64px"></div>
+      <button class="btn sm" type="button" id="lgu">${ic('plus')}Upload logo</button><button class="btn sm" type="button" id="lgr">Remove</button>
+      <input type="file" id="lgf" accept="image/png,image/jpeg,image/webp,image/gif" hidden></div>
+      <input type="hidden" name="logo_url" value="${esc(s.logo_url || '')}"></div>
     <div class="hint">Company details appear on client receipts, statements and reports. The company email is used as the reply-to address on receipts.</div>
     <button class="btn primary" id="sv">Save changes</button></div></div>`;
+  const prev = v => { const b = $('#lgp'); if (v) { b.innerHTML = `<img alt="" src="${esc(v)}">`; $('img', b).onerror = () => b.innerHTML = ic('shield'); } else b.innerHTML = ic('shield'); };
+  const setLogo = v => submit($('#lgu'), async () => {
+    S.settings = await api('settingsSave', { settings: { logo_url: v } });
+    $('[name=logo_url]', $('#cf')).value = S.settings.logo_url || ''; prev(S.settings.logo_url); brand(); toast(v ? 'Logo updated' : 'Logo removed');
+  });
+  prev(s.logo_url);
+  $('#lgu').onclick = () => $('#lgf').click();
+  $('#lgr').onclick = () => setLogo('');
+  $('#lgf').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try { await setLogo(await fileToLogo(f)); } catch (err) { toast(err.message, 'err'); }
+  };
   $('#sv').onclick = e => submit(e.currentTarget, async () => {
     S.settings = await api('settingsSave', { settings: formData($('#cf')) }); brand(); toast('Company details saved');
   });
