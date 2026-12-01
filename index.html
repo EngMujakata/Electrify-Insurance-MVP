@@ -859,7 +859,7 @@ function pdfKit(title, sub) {
     totals(l, r) { K.room(60); K.y += 14; d.setDrawColor(200); d.line(M, K.y - 8, W - M, K.y - 8); d.setFont('helvetica', 'bold'); d.setFontSize(10.5); d.setTextColor(30); d.text(l, M, K.y + 6); d.text(r, W - M, K.y + 6, { align: 'right' }); },
     save(name) {
       const n = d.getNumberOfPages();
-      for (let i = 1; i <= n; i++) { d.setPage(i); d.setFont('helvetica', 'normal'); d.setFontSize(8); d.setTextColor(140); d.text(`${co.company_name}  ·  Page ${i} of ${n}  ·  Powered by Electrify Technology`, W / 2, H - 24, { align: 'center' }); }
+      for (let i = 1; i <= n; i++) { d.setPage(i); d.setFont('helvetica', 'normal'); d.setFontSize(8); d.setTextColor(140); d.text(`${co.company_name}  ·  Page ${i} of ${n}  ·  Powered by Electrify Technologies`, W / 2, H - 24, { align: 'center' }); }
       d.save(name);
     }
   };
