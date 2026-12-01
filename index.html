@@ -887,7 +887,7 @@ function pdfReport(data, rng) {
   K.h('Summary');
   K.table([['Measure', M + 6], ['Amount', W - M - 6, 'right']], [
     ['Total revenue', cur(s.revenue)], ['Commission earned', cur(s.commission)], ['Total expenses', cur(s.expenses)],
-    ['Net profit (revenue − expenses)', (s.net < 0 ? '-' : '') + cur(Math.abs(s.net))],
+    ['Net profit', (s.net < 0 ? '-' : '') + cur(Math.abs(s.net))],
     ['Owing now', cur(s.owed)], ['Upcoming', cur(s.upcoming)]]);
   K.h('Revenue by insurance type');
   K.table([['Insurance type', M + 6], ['Revenue', 400, 'right'], ['Commission', W - M - 6, 'right']], s.categories.map(c => [String(c.name).slice(0, 40), cur(c.value), cur(c.commission)]));
