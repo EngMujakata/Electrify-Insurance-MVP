@@ -190,6 +190,18 @@ tbody td{padding:0 14px;max-width:260px;overflow:hidden;text-overflow:ellipsis;w
 .sumline{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px}
 .sumline div{background:var(--pl);border-radius:10px;padding:10px 14px}
 .hint{font-size:12px;color:var(--m);margin-top:-6px;margin-bottom:12px}
+
+/* ── Insured items ── */
+.asbox{border:1px dashed var(--b);border-radius:12px;padding:12px 12px 2px;margin-bottom:12px;background:var(--pl)}
+.asbox .ttl{font-size:12px;font-weight:700;color:var(--p);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px}
+.asbox .field input,.asbox .field textarea{background:var(--s)}
+.item{padding:12px 0;border-top:1px solid var(--b)}
+.item:first-of-type{border-top:0}
+.item .ih{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}
+.item .tag{display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:4px 10px;border-radius:8px;background:var(--pl);color:var(--p);font-weight:650;font-size:12.5px}
+.item .det{font-size:12.5px;color:var(--m);margin-top:4px;line-height:1.5}
+.item .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.hit{color:var(--p)!important;font-weight:650}
 @media(max-width:560px){.two{grid-template-columns:1fr}.pagehead .btn span.t{display:none}}
 @media print{body>*:not(#mods){display:none!important}.ov{position:static;background:none}.sheet{max-height:none;box-shadow:none}.sheet .ft,.sheet .hd button{display:none}}
 </style>
@@ -215,6 +227,7 @@ tbody td{padding:0 14px;max-width:260px;overflow:hidden;text-overflow:ellipsis;w
 <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol>
 <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h6M9 17h6"/></symbol>
 <symbol id="i-build" viewBox="0 0 24 24"><path d="M4 21V5l8-2v18M12 8h8v13M8 8h.01M8 12h.01M8 16h.01M16 12h.01M16 16h.01M2 21h20"/></symbol>
+<symbol id="i-car" viewBox="0 0 24 24"><path d="M5 16V11l2-5h10l2 5v5M3 16h18v3H3zM7 19v1.5M17 19v1.5M7.5 13h.01M16.5 13h.01"/></symbol>
 </defs></svg>
 
 <div id="bar"><i></i></div>
@@ -382,10 +395,45 @@ function confirmBox(msg, label = 'Confirm') {
     { label: 'Cancel', run: o => { o.remove(); res(false); } }, { label, cls: 'primary', run: o => { o.remove(); res(true); } }] }));
 }
 const field = (label, name, val = '', type = 'text', extra = '') => `<div class="field"><label>${label}</label><input name="${name}" type="${type}" value="${esc(val)}" ${extra}></div>`;
+const area = (label, name, val = '', ph = '') => `<div class="field"><label>${label}</label><textarea name="${name}" placeholder="${esc(ph)}">${esc(val)}</textarea></div>`;
 const formData = el => { const o = {}; $$('[name]', el).forEach(i => o[i.name] = i.value); return o; };
 async function submit(btn, fn) {
   btn.disabled = true;
   try { await fn(); } catch (e) { toast(e.message, 'err'); } finally { btn.disabled = false; }
+}
+
+/* ═══════════ Insured items (vehicle / house / anything else) ═══════════
+   The insurance CATEGORY decides which details are asked for. Keep this in sync with assetKind() in Code.gs.
+   - vehicle: registration number, make, type/model
+   - house:   house number, address
+   - other:   a free description of what is insured */
+function assetKind(cat) {
+  const c = String(cat || '').toLowerCase();
+  if (/vehicle|car\b|cars\b|motor|auto|truck|bike|van\b/.test(c)) return 'vehicle';
+  if (/home|house|property|building|dwelling|flat|apartment|residen/.test(c)) return 'house';
+  return 'generic';
+}
+function assetFields(cat) {
+  const k = assetKind(cat);
+  let h;
+  if (k === 'vehicle') h = `<div class="ttl">Vehicle details</div><div class="two">${field('Registration number *', 'a_ref', '', 'text', 'autocapitalize="characters" autocomplete="off" placeholder="e.g. ABC 1234"')}${field('Make', 'a_make', '', 'text', 'placeholder="e.g. Toyota"')}</div>${field('Type / model', 'a_type', '', 'text', 'placeholder="e.g. Hilux double cab"')}${area('Description (optional)', 'a_description')}`;
+  else if (k === 'house') h = `<div class="ttl">House details</div><div class="two">${field('House number', 'a_ref', '', 'text', 'autocomplete="off"')}${field('Address *', 'a_address', '', 'text', 'placeholder="Street, suburb, town"')}</div>${area('Description (optional)', 'a_description', '', 'e.g. 3 bedroom, thatched roof, stand 1234')}`;
+  else h = `<div class="ttl">Details of what is insured</div>${area('Description', 'a_description', '', 'Type the details of this insurance here')}`;
+  return `<div class="asbox">${h}</div>`;
+}
+const getAsset = f => ({ ref: f.a_ref, make: f.a_make, type: f.a_type, address: f.a_address, description: f.a_description });
+function bindAsset(o) {
+  const sel = $('[name=productId]', o), box = $('#as', o);
+  const draw = () => { const p = S.products.find(x => x.id === sel.value); box.innerHTML = p ? assetFields(p.category) : ''; };
+  sel.onchange = draw; draw();
+}
+function assetBlock(a) {
+  if (!a || !a.label) return '';
+  const lines = [];
+  if (a.kind === 'vehicle') { lines.push('Registration: ' + a.ref); if (a.make) lines.push('Make: ' + a.make); if (a.type) lines.push('Type: ' + a.type); }
+  else if (a.kind === 'house') { if (a.ref) lines.push('House number: ' + a.ref); if (a.address) lines.push('Address: ' + a.address); }
+  if (a.description && (a.kind !== 'generic' || a.description !== a.label)) lines.push(a.description);
+  return `<div class="tag">${ic(a.kind === 'vehicle' ? 'car' : a.kind === 'house' ? 'home' : 'shield')}<span>${esc(a.label)}</span></div>${lines.length ? `<div class="det">${lines.map(esc).join('<br>')}</div>` : ''}`;
 }
 
 /* ═══════════ Theme & branding ═══════════ */
@@ -513,12 +561,12 @@ V.dash = async function () {
   lazy({
     scroller: $('#sc1'), body: $('#bd1'), more: $('#mr1'), empty: 'No payments received yet.',
     load: p => api('paymentsReceived', { page: p, size: 5 }),
-    row: p => `<div class="mini"><div class="av">${initials(p.clientName)}</div><div class="grow"><b class="ell" style="display:block">${esc(p.clientName)}</b><small>${esc(p.productName)} · ${fdate(p.date)}</small></div><div class="amt" style="color:var(--ok)">+${money(p.amount)}</div></div>`
+    row: p => `<div class="mini"><div class="av">${initials(p.clientName)}</div><div class="grow"><b class="ell" style="display:block">${esc(p.clientName)}</b><small>${esc(p.productName)}${p.asset ? ' · ' + esc(p.asset) : ''} · ${fdate(p.date)}</small></div><div class="amt" style="color:var(--ok)">+${money(p.amount)}</div></div>`
   });
   lazy({
     scroller: $('#sc2'), body: $('#bd2'), more: $('#mr2'), empty: 'Nothing pending.',
     load: p => api('paymentsPending', { page: p, size: 5 }),
-    row: p => `<div class="mini"><div class="av">${initials(p.clientName)}</div><div class="grow"><b class="ell" style="display:block">${esc(p.clientName)}</b><small>${esc(p.productName)} · due ${fdate(p.dueDate)}</small></div><div class="amt">${money(p.amount)}<div>${badge(p.state)}</div></div></div>`
+    row: p => `<div class="mini"><div class="av">${initials(p.clientName)}</div><div class="grow"><b class="ell" style="display:block">${esc(p.clientName)}</b><small>${esc(p.productName)}${p.asset ? ' · ' + esc(p.asset) : ''} · due ${fdate(p.dueDate)}</small></div><div class="amt">${money(p.amount)}<div>${badge(p.state)}</div></div></div>`
   });
 };
 
@@ -526,7 +574,7 @@ V.dash = async function () {
 V.clients = async function () {
   main().innerHTML = `
     <div class="pagehead"><div><h1>Clients</h1><div class="muted">Create clients and assign insurance</div></div><button class="btn primary" id="nc">${ic('plus')}<span class="t">New client</span></button></div>
-    <div class="toolbar">${searchBox('q', 'Search name, phone or email')}</div>
+    <div class="toolbar">${searchBox('q', 'Search name, phone, email or registration no.')}</div>
     <div class="scroll10" id="sc"><div id="bd"></div><div class="more" id="mr">Scroll for more…</div></div>
     <div class="muted" id="tot" style="margin-top:8px;font-size:12px"></div>`;
   $('#nc').onclick = () => clientForm();
@@ -534,7 +582,7 @@ V.clients = async function () {
   const L = lazy({
     scroller: $('#sc'), body: $('#bd'), more: $('#mr'), empty: 'No clients found.',
     load: (p) => api('clientsList', { q, page: p }),
-    row: c => `<div class="row" data-id="${esc(c.id)}"><div class="av">${c.type === 'company' ? ic('build') : esc(initials(c.name))}</div><div class="grow"><b>${esc(c.name)}</b><small>${c.type === 'company' ? 'Company · ' : ''}${esc(c.policies.join(', ') || 'No insurance assigned')}</small></div>${badge(c.status)}${ic('chev')}</div>`,
+    row: c => `<div class="row" data-id="${esc(c.id)}"><div class="av">${c.type === 'company' ? ic('build') : esc(initials(c.name))}</div><div class="grow"><b>${esc(c.name)}</b><small>${c.hit ? `<span class="hit">${esc(c.hit)}</span> · ` : ''}${c.type === 'company' ? 'Company · ' : ''}${esc(c.policies.join(', ') || 'No insurance assigned')}</small></div>${badge(c.status)}${ic('chev')}</div>`,
     onData: d => $('#tot').textContent = `${d.total} client${d.total === 1 ? '' : 's'}`
   });
   $('#bd').onclick = e => { const r = e.target.closest('.row'); if (r) clientDetail(r.dataset.id); };
@@ -557,12 +605,12 @@ function clientForm(c) {
       <div class="hint">The client receives a payment receipt by email whenever you receive a payment.</div>
       <div data-person>${field('ID number', 'idNumber', c.idNumber)}</div>
       <div class="field"><label>${'Address'}</label><textarea name="address">${esc(c.address || '')}</textarea></div>
-      ${isNew ? `<div class="two"><div class="field"><label>Assign insurance</label><select name="productId"><option value="">None for now</option>${opts}</select></div>${field('Start date', 'startDate', today(), 'date')}</div>` : ''}</div>`,
+      ${isNew ? `<div class="two"><div class="field"><label>Assign insurance</label><select name="productId"><option value="">None for now</option>${opts}</select></div>${field('Start date', 'startDate', today(), 'date')}</div><div id="as"></div>` : ''}</div>`,
     actions: [{ label: 'Cancel', run: o => o.remove() }, {
       label: isNew ? 'Create client' : 'Save', cls: 'primary', run: (o, b) => submit(b, async () => {
         const f = formData($('#cf', o)); if (!isNew) f.id = c.id; else if (savedId) f.id = savedId;
         const r = await api('clientSave', f); if (isNew) savedId = r.id;
-        if (isNew && f.productId) { try { await api('policyAssign', { clientId: r.id, productId: f.productId, startDate: f.startDate }); } catch (e) { if (!/already has/i.test(e.message)) throw e; } }
+        if (isNew && f.productId) { try { await api('policyAssign', { clientId: r.id, productId: f.productId, startDate: f.startDate, asset: getAsset(f) }); } catch (e) { if (!/already has/i.test(e.message)) throw e; } }
         o.remove(); toast(isNew ? 'Client created' : 'Client updated');
         refresh(); clientDetail(isNew ? r.id : c.id);
       })
@@ -576,6 +624,7 @@ function clientForm(c) {
   };
   $('#ty', o).onclick = e => { const b = e.target.closest('button'); if (b) setType(b.dataset.ty); };
   setType(type);
+  if (isNew) bindAsset(o);
 }
 
 async function clientDetail(id) {
@@ -587,14 +636,15 @@ async function clientDetail(id) {
     body: `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${badge(d.status)}<span class="badge gray">${c.type === 'company' ? 'Company' : 'Person'}</span><span class="muted">${esc(c.id)}</span></div>
       <div class="muted" style="line-height:1.7">${[c.phone, c.email, c.idNumber && 'ID ' + c.idNumber, c.address].filter(Boolean).map(esc).join('<br>') || 'No contact details'}</div>
       <div class="sumline"><div><div class="kl">Total paid</div><b>${money(d.paid)}</b></div><div><div class="kl">Outstanding</div><b>${money(d.owed)}</b></div></div>
-      <div class="sec" style="margin-bottom:4px"><h2>Insurance</h2></div>
-      ${d.policies.length ? d.policies.map(p => `<div class="mini"><div class="grow"><b>${esc(p.productName)}</b><small>${esc(p.category)} · ${money(p.premium)} / ${per(p.frequency)} · next ${fdate(p.nextDueDate)}</small></div>${badge(p.status)}${p.status !== 'Cancelled' ? `<button class="btn sm danger" data-cancel="${esc(p.id)}">Cancel</button>` : ''}</div>`).join('') : '<div class="empty" style="padding:16px">No insurance assigned yet.</div>'}`,
+      <div class="sec" style="margin-bottom:4px"><h2>Insurance &amp; insured items</h2></div>
+      ${d.policies.length ? d.policies.map(p => `<div class="item"><div class="ih"><div class="grow"><b>${esc(p.productName)}</b><small class="muted" style="display:block;font-size:12px">${esc(p.category)} · ${money(p.premium)} / ${per(p.frequency)} · next ${fdate(p.nextDueDate)}</small></div>${badge(p.status)}</div>${assetBlock(p.asset)}<div class="acts"><button class="btn sm" data-pst="${esc(p.id)}">${ic('file')}Statement</button>${p.status !== 'Cancelled' ? `<button class="btn sm danger" data-cancel="${esc(p.id)}">Cancel</button>` : ''}</div></div>`).join('') : '<div class="empty" style="padding:16px">No insurance assigned yet.</div>'}`,
     actions: [
       { label: `${ic('edit')}Edit`, run: () => clientForm(c) },
-      { label: `${ic('file')}Statement`, run: () => statementView(c.id) },
+      { label: `${ic('file')}Full statement`, run: () => statementView(c.id) },
       { label: `${ic('plus')}Assign insurance`, cls: 'primary', run: () => assignForm(c) }
     ]
   });
+  $$('[data-pst]').forEach(b => b.onclick = () => statementView(c.id, b.dataset.pst));
   $$('[data-cancel]').forEach(b => b.onclick = async () => {
     if (!await confirmBox('Cancel this insurance? Any pending payment for it will be removed.', 'Cancel insurance')) return;
     try { await api('policyCancel', { policyId: b.dataset.cancel }); toast('Insurance cancelled'); refresh(); clientDetail(c.id); } catch (e) { toast(e.message, 'err'); }
@@ -603,18 +653,20 @@ async function clientDetail(id) {
 
 function assignForm(c) {
   if (!S.products.length) return toast('Create an insurance in Settings first.', 'err');
-  modal({
+  const o = modal({
     title: 'Assign insurance',
-    body: `<div id="af"><p class="muted" style="margin-bottom:12px">For ${esc(c.name)}. A payment request is created and appears under pending payments.</p>
-      <div class="field"><label>Insurance</label><select name="productId">${S.products.map(p => `<option value="${esc(p.id)}">${esc(p.name)} — ${money(p.premium)} / ${per(p.frequency)}</option>`).join('')}</select></div>
-      ${field('Start date', 'startDate', today(), 'date')}</div>`,
+    body: `<div id="af"><p class="muted" style="margin-bottom:12px">For ${esc(c.name)}. A payment request is created and appears under pending payments. You can assign the same insurance again for another vehicle, house or item.</p>
+      <div class="field"><label>Insurance</label><select name="productId">${S.products.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.category)}) — ${money(p.premium)} / ${per(p.frequency)}</option>`).join('')}</select></div>
+      ${field('Start date', 'startDate', today(), 'date')}<div id="as"></div></div>`,
     actions: [{ label: 'Cancel', run: o => o.remove() }, {
       label: 'Assign', cls: 'primary', run: (o, b) => submit(b, async () => {
-        await api('policyAssign', { ...formData($('#af', o)), clientId: c.id });
+        const f = formData($('#af', o));
+        await api('policyAssign', { clientId: c.id, productId: f.productId, startDate: f.startDate, asset: getAsset(f) });
         toast('Insurance assigned — payment pending'); refresh(); clientDetail(c.id);
       })
     }]
   });
+  bindAsset(o);
 }
 
 /* ═══════════ Payments & expenses ═══════════ */
@@ -623,7 +675,7 @@ V.pay = async function () {
     <div class="pagehead"><div><h1>Payments</h1><div class="muted">Receive premiums, track categories and log expenses</div></div>
       <div class="seg" id="seg"><button data-t="pending">Pending</button><button data-t="received">Received</button><button data-t="expenses">Expenses</button></div></div>
     <div id="cats" class="cats"></div>
-    <div class="toolbar">${searchBox('q', 'Search name or category')}<select id="cs" aria-label="Category"></select>
+    <div class="toolbar">${searchBox('q', 'Search name, category or registration no.')}<select id="cs" aria-label="Category"></select>
       <div class="seg" id="flt"><button data-f="all">All</button><button data-f="due">Due now</button></div>
       <button class="btn primary" id="ne">${ic('plus')}<span class="t">Add expense</span></button></div>
     <div class="scroll10" id="sc"><div id="bd"></div><div class="more" id="mr">Scroll for more…</div></div>
@@ -636,8 +688,8 @@ V.pay = async function () {
     $('#cats').querySelectorAll('.cat').forEach(b => b.classList.toggle('on', (b.dataset.c || '') === cat));
     $('#cs').value = cat;
   };
-  const rowP = r => { cache[r.id] = r; return `<div class="row static"><div class="grow"><b>${esc(r.clientName)}</b><small>${esc(r.productName)} · ${esc(r.category)} · due ${fdate(r.dueDate)}</small></div><div class="amt">${money(r.amount)}<div>${badge(r.state)}</div></div><button class="btn sm primary" data-inv="${esc(r.id)}">Receive</button></div>`; };
-  const rowR = r => `<div class="row static"><div class="av">${esc(initials(r.clientName))}</div><div class="grow"><b>${esc(r.clientName)}</b><small>${esc(r.productName)} · ${fdate(r.date)} · ${esc(r.method)}${r.reference ? ' · ' + esc(r.reference) : ''}</small></div><div class="amt" style="color:var(--ok)">+${money(r.amount)}</div></div>`;
+  const rowP = r => { cache[r.id] = r; return `<div class="row static"><div class="grow"><b>${esc(r.clientName)}</b><small>${esc(r.productName)}${r.asset ? ' · ' + esc(r.asset) : ''} · ${esc(r.category)} · due ${fdate(r.dueDate)}</small></div><div class="amt">${money(r.amount)}<div>${badge(r.state)}</div></div><button class="btn sm primary" data-inv="${esc(r.id)}">Receive</button></div>`; };
+  const rowR = r => `<div class="row static"><div class="av">${esc(initials(r.clientName))}</div><div class="grow"><b>${esc(r.clientName)}</b><small>${esc(r.productName)}${r.asset ? ' · ' + esc(r.asset) : ''} · ${fdate(r.date)} · ${esc(r.method)}${r.reference ? ' · ' + esc(r.reference) : ''}</small></div><div class="amt" style="color:var(--ok)">+${money(r.amount)}</div></div>`;
   const rowE = r => { cache[r.id] = r; return `<div class="row" data-exp="${esc(r.id)}"><div class="grow"><b>${esc(r.category)}</b><small>${esc(r.description || '—')} · ${fdate(r.date)} · ${esc(r.method)}</small></div><div class="amt" style="color:var(--bad)">−${money(r.amount)}</div>${ic('chev')}</div>`; };
   const build = () => {
     setSeg();
@@ -676,7 +728,7 @@ V.pay = async function () {
 function payForm(r, done) {
   modal({
     title: 'Receive payment',
-    body: `<div id="pf"><div class="card" style="margin-bottom:14px;background:var(--pl);box-shadow:none"><b>${esc(r.clientName)}</b><div class="muted">${esc(r.productName)} · due ${fdate(r.dueDate)}</div><div class="kv" style="margin-top:6px">${money(r.amount)}</div></div>
+    body: `<div id="pf"><div class="card" style="margin-bottom:14px;background:var(--pl);box-shadow:none"><b>${esc(r.clientName)}</b><div class="muted">${esc(r.productName)}${r.asset ? ' · ' + esc(r.asset) : ''} · due ${fdate(r.dueDate)}</div><div class="kv" style="margin-top:6px">${money(r.amount)}</div></div>
       <div class="two"><div class="field"><label>Method</label><select name="method"><option>Cash</option><option>Card</option><option>EFT</option><option>Mobile money</option><option>Other</option></select></div>${field('Date received', 'date', today(), 'date')}</div>
       ${field('Reference (optional)', 'reference')}
       <div class="hint" style="margin-top:0">${r.clientEmail ? 'A receipt will be emailed to ' + esc(r.clientEmail) + '.' : 'No email on file for this client, so no receipt will be sent.'}</div></div>`,
@@ -761,7 +813,7 @@ V.reports = async function () {
     <div class="sec"><h2>Clients owing</h2><span class="muted" id="otot" style="font-size:12px"></span></div>
     <div class="scroll10 owl" id="osc"><div id="obd"></div><div class="more" id="omr">Scroll for more…</div></div>
     <div class="sec"><h2>Client statements</h2></div>
-    <div class="toolbar">${searchBox('q', 'Search a client name')}</div>
+    <div class="toolbar">${searchBox('q', 'Search a client name or registration no.')}</div>
     <div class="scroll10 tb" id="sc"><table><thead><tr><th>Client</th><th>Insurance</th><th>Next payment</th><th>Status</th><th class="r">Paid</th><th></th></tr></thead><tbody id="bd"></tbody></table><div class="more" id="mr">Scroll for more…</div></div>
     <div class="muted" id="tot" style="margin-top:8px;font-size:12px"></div>`;
   $('#rp').value = r.preset;
@@ -794,7 +846,7 @@ V.reports = async function () {
   lazy({
     scroller: $('#osc'), body: $('#obd'), more: $('#omr'), empty: 'Nobody is owing — all clients are up to date.',
     load: p => api('reportOwing', { page: p }),
-    row: o => `<div class="owe" data-id="${esc(o.clientId)}"><div class="oh"><div><b>${esc(o.name)}</b><span class="muted"> ${esc(o.phone || '')}</span></div><b style="color:var(--bad)">${money(o.owed)}</b></div><div class="ol">${o.policies.map(p => `<div><span class="ell">${esc(p.name)} · ${money(p.amount)}/${per(p.frequency)}</span><span>Next payment ${fdate(p.nextDueDate)}</span></div>`).join('')}</div></div>`,
+    row: o => `<div class="owe" data-id="${esc(o.clientId)}"><div class="oh"><div><b>${esc(o.name)}</b><span class="muted"> ${esc(o.phone || '')}</span></div><b style="color:var(--bad)">${money(o.owed)}</b></div><div class="ol">${o.policies.map(p => `<div><span class="ell">${esc(p.name)}${p.asset ? ' (' + esc(p.asset) + ')' : ''} · ${money(p.amount)}/${per(p.frequency)}</span><span>Next payment ${fdate(p.nextDueDate)}</span></div>`).join('')}</div></div>`,
     onData: d => $('#otot').textContent = `${d.total} client${d.total === 1 ? '' : 's'}`
   });
   $('#obd').onclick = e => { const o = e.target.closest('.owe'); if (o) clientDetail(o.dataset.id); };
@@ -803,21 +855,22 @@ V.reports = async function () {
   const L = lazy({
     scroller: $('#sc'), body: $('#bd'), more: $('#mr'), table: true, empty: 'No clients found.',
     load: (p) => api('clientsList', { q, page: p }),
-    row: c => `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.policies.join(', ') || '—')}</td><td>${fdate(c.nextDue)}</td><td>${badge(c.status)}</td><td class="r">${money(c.paid)}</td><td class="r"><button class="btn sm" data-st="${esc(c.id)}">${ic('file')}Statement</button></td></tr>`,
+    row: c => `<tr><td><b>${esc(c.name)}</b></td><td>${c.hit ? `<span class="hit">${esc(c.hit)}</span> · ` : ''}${esc(c.policies.join(', ') || '—')}</td><td>${fdate(c.nextDue)}</td><td>${badge(c.status)}</td><td class="r">${money(c.paid)}</td><td class="r"><button class="btn sm" data-st="${esc(c.id)}">${ic('file')}Statement</button></td></tr>`,
     onData: d => $('#tot').textContent = `${d.total} client${d.total === 1 ? '' : 's'}`
   });
-  $('#bd').onclick = e => { const b = e.target.closest('[data-st]'); if (b) statementView(b.dataset.st); };
+  $('#bd').onclick = e => { const b = e.target.closest('[data-st]'); if (b) clientDetail(b.dataset.st); };
   $('#q').oninput = debounce(e => { q = e.target.value.trim(); L.reload(); });
 };
 
-/* ═══════════ Statement ═══════════ */
-async function statementView(id) {
-  const st = await api('statement', { id });
-  const c = st.client;
+/* ═══════════ Statement (whole client, or one insured item when policyId is given) ═══════════ */
+async function statementView(id, policyId) {
+  const st = await api('statement', { id, policyId: policyId || '' });
+  const c = st.client, sc = st.scope;
   modal({
-    title: 'Statement', wide: true,
+    title: sc ? 'Statement — ' + (sc.asset && sc.asset.label ? sc.asset.label : sc.productName) : 'Statement', wide: true,
     body: `<div class="st"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><b style="font-size:16px">${esc(c.name)}</b><div class="muted">${[c.phone, c.email, c.idNumber && 'ID ' + c.idNumber].filter(Boolean).map(esc).join(' · ')}<br>${esc(c.address || '')}</div></div><div class="muted r">${esc(S.settings.company_name)}<br>${fdate(st.today)}</div></div>
-      <h3>Insurance</h3>${st.policies.length ? `<table><tr><th>Insurance</th><th>Premium</th><th>Next due</th><th>Status</th></tr>${st.policies.map(p => `<tr><td>${esc(p.productName)}</td><td>${money(p.premium)} / ${per(p.frequency)}</td><td>${fdate(p.nextDueDate)}</td><td>${esc(p.status)}</td></tr>`).join('')}</table>` : '<div class="muted">None</div>'}
+      ${sc && sc.asset ? `<h3>Insured item</h3><div><b>${esc(sc.productName)}</b>${assetBlock(sc.asset)}</div>` : ''}
+      <h3>Insurance</h3>${st.policies.length ? `<table><tr><th>Insurance</th><th>Premium</th><th>Next due</th><th>Status</th></tr>${st.policies.map(p => `<tr><td>${esc(p.productName)}${p.asset ? `<br><span class="muted">${esc(p.asset)}</span>` : ''}</td><td>${money(p.premium)} / ${per(p.frequency)}</td><td>${fdate(p.nextDueDate)}</td><td>${esc(p.status)}</td></tr>`).join('')}</table>` : '<div class="muted">None</div>'}
       <h3>Account activity</h3>${st.ledger.length ? `<table><tr><th>Date</th><th>Description</th><th class="r">Charge</th><th class="r">Paid</th><th class="r">Balance</th></tr>${st.ledger.map(e => `<tr><td>${fdate(e.date)}</td><td>${esc(e.desc)}</td><td class="r">${e.debit ? money(e.debit) : ''}</td><td class="r">${e.credit ? money(e.credit) : ''}</td><td class="r">${money(e.balance)}</td></tr>`).join('')}</table>` : '<div class="muted">No activity yet.</div>'}
       <div class="sumline"><div><div class="kl">Total paid</div><b>${money(st.totalPaid)}</b></div><div><div class="kl">Balance owing</div><b>${money(Math.max(st.balance, 0))}</b></div></div></div>`,
     actions: [{ label: 'Close', run: o => o.remove() }, { label: `${ic('download')}Download PDF`, cls: 'primary', run: () => pdfStatement(st) }]
@@ -867,18 +920,27 @@ function pdfKit(title, sub) {
 }
 
 function pdfStatement(st) {
-  const c = st.client, K = pdfKit('STATEMENT', fdate(st.today)); if (!K) return;
+  const c = st.client, sc = st.scope, K = pdfKit('STATEMENT', fdate(st.today)); if (!K) return;
   const { d, W, M } = K, cur = n => money(n);
   d.setFont('helvetica', 'bold'); d.setFontSize(13); d.setTextColor(30); d.text(c.name, M, K.y); K.y += 15;
   [c.phone, c.email, c.idNumber && 'ID ' + c.idNumber, c.address].filter(Boolean).forEach(t => K.line(t));
+  if (sc && sc.asset) {
+    const a = sc.asset;
+    K.h('Insured item');
+    K.line(sc.productName, true);
+    if (a.kind === 'vehicle') K.line('Registration: ' + a.ref + (a.make ? '   Make: ' + a.make : '') + (a.type ? '   Type: ' + a.type : ''));
+    else if (a.kind === 'house') K.line([a.ref && 'House number: ' + a.ref, a.address && 'Address: ' + a.address].filter(Boolean).join('   '));
+    if (a.description && (a.kind !== 'generic' || a.description !== a.label)) K.line(String(a.description).slice(0, 110));
+  }
   K.h('Insurance');
   K.table([['Insurance', M + 6], ['Premium', 300], ['Next due', 410], ['Status', W - M - 6, 'right']],
-    st.policies.map(p => [String(p.productName).slice(0, 38), cur(p.premium) + ' / ' + per(p.frequency), fdate(p.nextDueDate), p.status]));
+    st.policies.map(p => [String(p.productName + (p.asset ? ' (' + p.asset + ')' : '')).slice(0, 44), cur(p.premium) + ' / ' + per(p.frequency), fdate(p.nextDueDate), p.status]));
   K.h('Account activity');
-  K.table([['Date', M + 6], ['Description', 120], ['Charge', 390, 'right'], ['Paid', 460, 'right'], ['Balance', W - M - 6, 'right']],
-    st.ledger.map(e => [fdate(e.date), String(e.desc).slice(0, 50), e.debit ? cur(e.debit) : '', e.credit ? cur(e.credit) : '', cur(e.balance)]));
+  K.table([['Date', M + 6], ['Description', 120], ['Charge', 420, 'right'], ['Paid', 480, 'right'], ['Balance', W - M - 6, 'right']],
+    st.ledger.map(e => [fdate(e.date), String(e.desc).slice(0, 56), e.debit ? cur(e.debit) : '', e.credit ? cur(e.credit) : '', cur(e.balance)]));
   K.totals('Total paid: ' + cur(st.totalPaid), 'Balance owing: ' + cur(Math.max(st.balance, 0)));
-  K.save(`Statement - ${c.name}.pdf`);
+  const tag = sc && sc.asset && sc.asset.label ? ' - ' + sc.asset.label.replace(/[^\w .·-]/g, '').slice(0, 30) : '';
+  K.save(`Statement - ${c.name}${tag}.pdf`);
 }
 
 function pdfReport(data, rng) {
@@ -983,7 +1045,7 @@ ST.products = async function () {
   const list = await api('productsList', { all: true });
   S.products = list.filter(p => p.status === 'Active');
   $('#sb').innerHTML = `<div class="toolbar" style="justify-content:space-between"><span class="muted">${list.length} insurance${list.length === 1 ? '' : 's'} available to assign</span><button class="btn primary" id="np">${ic('plus')}New insurance</button></div>
-    <div class="card" style="padding:0">${list.length ? list.map(p => `<div class="row" data-id="${esc(p.id)}"><div class="av">${ic('shield')}</div><div class="grow"><b>${esc(p.name)}</b><small>${esc(p.category)} · ${p.commission}% commission${p.description ? ' · ' + esc(p.description) : ''}</small></div><div class="amt">${money(p.premium)}<small>per ${per(p.frequency)}</small></div>${badge(p.status)}</div>`).join('') : '<div class="empty">No insurance created yet. Add your first one.</div>'}</div>`;
+    <div class="card" style="padding:0">${list.length ? list.map(p => `<div class="row" data-id="${esc(p.id)}"><div class="av">${ic(assetKind(p.category) === 'vehicle' ? 'car' : assetKind(p.category) === 'house' ? 'home' : 'shield')}</div><div class="grow"><b>${esc(p.name)}</b><small>${esc(p.category)} · ${p.commission}% commission${p.description ? ' · ' + esc(p.description) : ''}</small></div><div class="amt">${money(p.premium)}<small>per ${per(p.frequency)}</small></div>${badge(p.status)}</div>`).join('') : '<div class="empty">No insurance created yet. Add your first one.</div>'}</div>`;
   $('#np').onclick = () => productForm();
   $$('#sb .row').forEach(r => r.onclick = () => productForm(list.find(p => p.id === r.dataset.id)));
 };
@@ -995,6 +1057,7 @@ function productForm(p) {
     title: p.id ? 'Edit insurance' : 'New insurance',
     body: `<div id="pf">${field('Insurance name *', 'name', p.name, 'text', 'placeholder="e.g. Life Cover Plus"')}
       <div class="field"><label>Category *</label><input name="category" list="cats" value="${esc(p.category || '')}" placeholder="Life, Health, Vehicle…"><datalist id="cats">${cats.map(c => `<option value="${c}">`).join('')}</datalist></div>
+      <div class="hint" id="ckind"></div>
       <div class="two">${field('Premium amount *', 'premium', p.premium || '', 'number', 'min="0" step="0.01" inputmode="decimal"')}
       <div class="field"><label>Payment period</label><select name="frequency">${FREQ.map(f => `<option value="${f[0]}" ${(p.frequency || 'monthly') === f[0] ? 'selected' : ''}>${f[1]}</option>`).join('')}</select></div></div>
       ${field('Commission (%)', 'commission', p.commission || '', 'number', 'min="0" max="100" step="0.01" inputmode="decimal" placeholder="e.g. 20"')}
@@ -1007,6 +1070,9 @@ function productForm(p) {
       })
     }]
   });
+  const ci = $('#pf [name=category]'), ck = $('#ckind');
+  const hintTxt = () => { const k = assetKind(ci.value); ck.textContent = !ci.value.trim() ? '' : k === 'vehicle' ? 'When assigned, you will enter registration number, make and type for each vehicle.' : k === 'house' ? 'When assigned, you will enter house number and address for each house.' : 'When assigned, you will enter a description of what is insured.'; };
+  ci.oninput = hintTxt; hintTxt();
 }
 
 ST.users = async function () {
